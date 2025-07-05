@@ -1,0 +1,30 @@
+# Maven build
+target/
+
+# IDEs
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs and temp
+*.log
+*.tmp
+*.bak
+*.swp
+
+# Packaging
+*.jar
+*.war
+*.zip
+*.tar.gz
+
+# Maven release junk
+pom.xml.releaseBackup
+release.properties
+.mvn/timing.properties
