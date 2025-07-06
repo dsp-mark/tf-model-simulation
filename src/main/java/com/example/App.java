@@ -1,72 +1,81 @@
 package com.example;
 
-import ai.onnxruntime.*;
-import org.apache.commons.csv.*;
+import java.io.Reader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
-import java.io.*;
-import java.nio.file.*;
-import java.util.*;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+
+import ai.onnxruntime.OrtEnvironment;
 
 public class App {
-    public static void main(String[] args) throws IOException, OrtException {
-        List<float[]> rawData = new ArrayList<>();
-        String modelPath = Paths.get("models", "cnn_bidilstm.onnx").toAbsolutePath().toString();
+    public static void main(String[] args) throws Exception {
+        List<float[]> benchmarkData = new ArrayList<>();
 
-        // CSV input loading
+        /*
+         * Reading in the benchmark data (testing subset; models haven't seen before)
+         */
+
         try (Reader reader = Files.newBufferedReader(Paths.get("benchmark_input.csv"));
-             CSVParser csvParser = new CSVParser(reader, CSVFormat.DEFAULT.withFirstRecordAsHeader())) {
-            for (CSVRecord record : csvParser) {
+            CSVParser parser = new CSVParser(reader, CSVFormat.DEFAULT.withFirstRecordAsHeader())){
+            for (CSVRecord record : parser) {
                 float[] row = new float[6];
                 for (int i = 0; i < 6; i++) {
                     row[i] = Float.parseFloat(record.get(i));
                 }
-                rawData.add(row);
+                benchmarkData.add(row);
             }
         }
 
-        // CSV output logging
-        try (BufferedWriter writer = Files.newBufferedWriter(Paths.get("predictions.csv"));
-             CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT.withHeader("step", "predicted_gpu_temp"))) {
+        /*
+         * Settng up models, environment, windows, and logger
+         */
+        OrtEnvironment env = OrtEnvironment.getEnvironment();
+        PredictorEngine cnnBiDiLSTM = new PredictorEngine("cnn", Path.of("models/cnn_bidilstm.onnx"), env);
+        PredictorEngine transformer = new PredictorEngine("transformer", Path.of("models/transformer.onnx"), env);
 
-            OrtEnvironment env = OrtEnvironment.getEnvironment();
-            OrtSession.SessionOptions options = new OrtSession.SessionOptions();
-            OrtSession session = env.createSession(modelPath, options);
+        List<String> modelNames = List.of("cnnBiDiLSTM", "transformer");
+        PredictionLogger logger = new PredictionLogger(Paths.get("predictions.csv"), modelNames);
+        WindowBuilder windowCnnBiDiLSTM = new WindowBuilder(5, 6);
+        WindowBuilder windowTransformer = new WindowBuilder(5, 6);
 
-            List<float[]> window = new ArrayList<>();
-            for (int i = 0; i < 5; i++) {
-                float[] modifiedRow = Arrays.copyOf(rawData.get(i), 6);
-                modifiedRow[5] = 0f;
-                window.add(modifiedRow);
-            }
 
-            for (int step = 0; step <= rawData.size() - 6; step++) {
-                // Create input of shape [1, 5, 6]
-                float[][][] inputArray = new float[1][5][6];
-                for (int t = 0; t < 5; t++) {
-                    inputArray[0][t] = window.get(t);
-                }
+        /*
+         * Inference
+         */
+        // We're pretending the servers were off, so the gpu_temperature inits at mean value
+        float lastPredictionCnnBiDiLSTM = 54.790160f;
+        float lastPredictionTransformer = 54.790160f;
 
-                OnnxTensor inputTensor = OnnxTensor.createTensor(env, inputArray);
+        for (int step = 0; step < benchmarkData.size(); step++) {
+            float[] row = benchmarkData.get(step);
 
-                Map<String, OnnxTensor> inputs = Map.of("input", inputTensor);
-                OrtSession.Result results = session.run(inputs);
+            // Creates a window and adds the last prediction
+            windowCnnBiDiLSTM.push(row, lastPredictionCnnBiDiLSTM);
+            windowTransformer.push(row, lastPredictionTransformer);
 
-                float[][] output = (float[][]) results.get(0).getValue();
-                float predictedTemp = output[0][0];
-                csvPrinter.printRecord(step, predictedTemp);
+            float[][][] inputCnnBiDiLSTM = windowCnnBiDiLSTM.getWindow();
+            float[][][] inputTransformer = windowTransformer.getWindow();
+            
+            float cnnBiDiLSTMPred = cnnBiDiLSTM.predict(inputCnnBiDiLSTM);
+            float transformerPred = transformer.predict(inputTransformer);
 
-                float[] nextRow = Arrays.copyOf(rawData.get(step + 5), 6);
-                nextRow[5] = predictedTemp;
+            lastPredictionCnnBiDiLSTM = cnnBiDiLSTMPred;
+            lastPredictionTransformer = transformerPred;
 
-                window.remove(0);
-                window.add(nextRow);
-
-                inputTensor.close();
-                results.close();
-            }
-
-            session.close();
-            env.close();
+            Map<String, Float> preds = Map.of("cnnBiDiLSTM", cnnBiDiLSTMPred, "transformer", transformerPred);
+            logger.log(step, row[5], preds);
         }
+
+        logger.close();
+        cnnBiDiLSTM.close();
+        transformer.close();
+        env.close();
     }
 }
