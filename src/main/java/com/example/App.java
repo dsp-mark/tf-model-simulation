@@ -40,11 +40,16 @@ public class App {
         PredictorEngine cnnBiDiLSTM = new PredictorEngine("cnn", Path.of("models/cnn_bidilstm.onnx"), env);
         PredictorEngine transformer = new PredictorEngine("transformer", Path.of("models/transformer.onnx"), env);
 
-        List<String> modelNames = List.of("cnnBiDiLSTM", "transformer");
+        List<String> modelNames = List.of(
+            "cnnBiDiLSTM", 
+            "transformer",
+            "cnnBiDiLSTM_eval",
+            "transformer_eval");
         PredictionLogger logger = new PredictionLogger(Paths.get("predictions.csv"), modelNames);
         WindowBuilder windowCnnBiDiLSTM = new WindowBuilder(5, 6);
         WindowBuilder windowTransformer = new WindowBuilder(5, 6);
-
+        WindowBuilder windowCnnBiDiLSTM_eval = new WindowBuilder(5,6);
+        WindowBuilder windowTransformer_eval = new WindowBuilder(5,6);
 
         /*
          * Inference
@@ -56,20 +61,33 @@ public class App {
         for (int step = 0; step < benchmarkData.size(); step++) {
             float[] row = benchmarkData.get(step);
 
-            // Creates a window and adds the last prediction
+            // Autoregressive - Receive their own predictions
             windowCnnBiDiLSTM.push(row, lastPredictionCnnBiDiLSTM);
             windowTransformer.push(row, lastPredictionTransformer);
 
+            // Evaluation - Receive ground truth to ensure model is working as expected
+            windowCnnBiDiLSTM_eval.push(row, row[5]);
+            windowTransformer_eval.push(row, row[5]);
+
+
             float[][][] inputCnnBiDiLSTM = windowCnnBiDiLSTM.getWindow();
             float[][][] inputTransformer = windowTransformer.getWindow();
-            
+            float[][][] inputCnnBiDiLSTM_eval = windowCnnBiDiLSTM_eval.getWindow();
+            float[][][] inputTransformer_eval = windowTransformer_eval.getWindow();
+
             float cnnBiDiLSTMPred = cnnBiDiLSTM.predict(inputCnnBiDiLSTM);
             float transformerPred = transformer.predict(inputTransformer);
+            float cnnBiDiLSTMPred_eval = cnnBiDiLSTM.predict(inputCnnBiDiLSTM_eval);
+            float transformerPred_eval = transformer.predict(inputTransformer_eval);
 
             lastPredictionCnnBiDiLSTM = cnnBiDiLSTMPred;
             lastPredictionTransformer = transformerPred;
 
-            Map<String, Float> preds = Map.of("cnnBiDiLSTM", cnnBiDiLSTMPred, "transformer", transformerPred);
+            Map<String, Float> preds = Map.of(
+                "cnnBiDiLSTM", cnnBiDiLSTMPred, 
+                "transformer", transformerPred,
+                "cnnBiDiLSTM_eval", cnnBiDiLSTMPred_eval,
+                "transformer_eval", transformerPred_eval);
             logger.log(step, row[5], preds);
         }
 
