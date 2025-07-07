@@ -24,3 +24,16 @@ An abstract class that can be used to pull in any TensorFlow model (used for bot
 ## PredictionLogger
 
 Used to save model prediction in `predictions.csv`.
+
+
+## To run
+
+1) Navigate to folder where `pom.xml` is located
+
+2) Run `mvn clean compile` to install packages
+
+3) Run `mvn exec:java -Dexec.mainClass="com.example.App"` to run program
+
+Currently, the program doesn't log anything, but will create a `predictions.csv` file of each model and its predictions (in addition to the ground truth).
+
+After `predictions.csv` is created, `simulation_compare.ipynb` can be run to pull in and assess model performance (make sure pandas, numpy, and scikit learn are installed in the python environment used to run the notebook).
