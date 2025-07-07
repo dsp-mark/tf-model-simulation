@@ -44,8 +44,7 @@ public class WindowBuilder {
     }
 
     /*
-     * Getter function; Returns current input window shape (1,5,6) with 5 being the number
-     * of windows and 6 being thenumber of features
+     * Getter function; Returns current input
      */
     public float[][][] getWindow() {
         float[][][] result = new float[1][this.window.size()][featureCount];
