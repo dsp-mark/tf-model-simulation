@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -37,63 +38,50 @@ public class App {
          * Settng up models, environment, windows, and logger
          */
         OrtEnvironment env = OrtEnvironment.getEnvironment();
-        PredictorEngine cnnBiDiLSTM = new PredictorEngine("cnn", Path.of("models/cnn_bidilstm.onnx"), env);
-        PredictorEngine transformer = new PredictorEngine("transformer", Path.of("models/transformer.onnx"), env);
 
-        List<String> modelNames = List.of(
-            "cnnBiDiLSTM", 
-            "transformer",
-            "cnnBiDiLSTM_eval",
-            "transformer_eval");
-        PredictionLogger logger = new PredictionLogger(Paths.get("predictions.csv"), modelNames);
-        WindowBuilder windowCnnBiDiLSTM = new WindowBuilder(5, 6);
-        WindowBuilder windowTransformer = new WindowBuilder(5, 6);
-        WindowBuilder windowCnnBiDiLSTM_eval = new WindowBuilder(5,6);
-        WindowBuilder windowTransformer_eval = new WindowBuilder(5,6);
+        List<ModelWrapper> models = List.of(
+            new ModelWrapper("cnnBiDiLSTM", Path.of("models/cnn_bidilstm.onnx"), env),
+            new ModelWrapper("transformer", Path.of("models/transformer.onnx"), env),
+            new ModelWrapper("schedSampTransformer", Path.of("models/sched_samp_transformer.onnx"), env),
+            new ModelWrapper("schedSampInformer", Path.of("models/sched_samp_informer.onnx"), env),
+            new ModelWrapper("schedSampPatchTST", Path.of("models/sched_samp_patchtst.onnx"), env),
+            new ModelWrapper("schedSampPathformer", Path.of("models/sched_samp_pathformer.onnx"), env)
+        );
+
+        List<String> allModelNames = new ArrayList<>();
+        for (ModelWrapper m : models) {
+            allModelNames.add(m.name); 
+            allModelNames.add(m.name + "_eval");
+        }
+
+        PredictionLogger predictionLogger = new PredictionLogger(Paths.get("predictions.csv"), allModelNames);
+        PerformanceLogger performanceLogger = new PerformanceLogger(Paths.get("performance.csv"));
 
         /*
          * Inference
          */
-        // We're pretending the servers were off, so the gpu_temperature inits at mean value
-        float lastPredictionCnnBiDiLSTM = 54.790160f;
-        float lastPredictionTransformer = 54.790160f;
 
-        for (int step = 0; step < benchmarkData.size(); step++) {
+        for (int step = 0; step < benchmarkData.size(); step++){
             float[] row = benchmarkData.get(step);
+            Map<String, Float> predictions = new LinkedHashMap<>();
 
-            // Autoregressive - Receive their own predictions
-            windowCnnBiDiLSTM.push(row, lastPredictionCnnBiDiLSTM);
-            windowTransformer.push(row, lastPredictionTransformer);
+            for (ModelWrapper m : models){
+                float predAutoregressive = m.predictAutoregressive(row);
+                float predEval = m.predictEval(row);
+                predictions.put(m.name, predAutoregressive);
+                predictions.put(m.name + "_eval", predEval);
 
-            // Evaluation - Receive ground truth to ensure model is working as expected
-            windowCnnBiDiLSTM_eval.push(row, row[5]);
-            windowTransformer_eval.push(row, row[5]);
+                m.logPerformance(step, performanceLogger);
+            }
 
-
-            float[][][] inputCnnBiDiLSTM = windowCnnBiDiLSTM.getWindow();
-            float[][][] inputTransformer = windowTransformer.getWindow();
-            float[][][] inputCnnBiDiLSTM_eval = windowCnnBiDiLSTM_eval.getWindow();
-            float[][][] inputTransformer_eval = windowTransformer_eval.getWindow();
-
-            float cnnBiDiLSTMPred = cnnBiDiLSTM.predict(inputCnnBiDiLSTM);
-            float transformerPred = transformer.predict(inputTransformer);
-            float cnnBiDiLSTMPred_eval = cnnBiDiLSTM.predict(inputCnnBiDiLSTM_eval);
-            float transformerPred_eval = transformer.predict(inputTransformer_eval);
-
-            lastPredictionCnnBiDiLSTM = cnnBiDiLSTMPred;
-            lastPredictionTransformer = transformerPred;
-
-            Map<String, Float> preds = Map.of(
-                "cnnBiDiLSTM", cnnBiDiLSTMPred, 
-                "transformer", transformerPred,
-                "cnnBiDiLSTM_eval", cnnBiDiLSTMPred_eval,
-                "transformer_eval", transformerPred_eval);
-            logger.log(step, row[5], preds);
+            predictionLogger.log(step, row[5], predictions);
         }
 
-        logger.close();
-        cnnBiDiLSTM.close();
-        transformer.close();
+        predictionLogger.close();
+        performanceLogger.close();
+        for (ModelWrapper m : models) {
+            m.close();
+        }
         env.close();
     }
 }
