@@ -30,6 +30,13 @@ An abstract class that can be used to pull in any TensorFlow model (used for bot
 Used to save model prediction in `predictions.csv`.
 
 
+## PerformanceLogger
+
+Like PredictionLogger but it's used to track time of prediction in microseconds and power prediction. However, power prediction is sort of rough at the moment since it uses a general model coefficient that was pulled from python code monitoring overall monitor performance using nvidia-smi.
+
+I want to get it so power prediction is actually monitoring the power during prediction.
+
+
 ## To run
 
 1) Navigate to folder where `pom.xml` is located
