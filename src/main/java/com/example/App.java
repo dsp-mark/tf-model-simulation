@@ -16,6 +16,15 @@ import org.apache.commons.csv.CSVRecord;
 import ai.onnxruntime.OrtEnvironment;
 
 public class App {
+
+    private static void printProgress(int current, int total) {
+        int percent = (current * 100) / total;
+        int bars = percent / 2;
+        String bar = "[" + "=".repeat(bars) + " ".repeat(50 - bars) + "] ";
+        System.out.print("\r" + bar + percent + "%");
+    }
+
+
     public static void main(String[] args) throws Exception {
         List<float[]> benchmarkData = new ArrayList<>();
 
@@ -54,12 +63,16 @@ public class App {
             allModelNames.add(m.name + "_eval");
         }
 
+
         PredictionLogger predictionLogger = new PredictionLogger(Paths.get("predictions.csv"), allModelNames);
         PerformanceLogger performanceLogger = new PerformanceLogger(Paths.get("performance.csv"));
 
         /*
          * Inference
          */
+
+        System.out.println("Evaluation starting!");
+        System.out.println("This may take a moment since we are running several models.");
 
         for (int step = 0; step < benchmarkData.size(); step++){
             float[] row = benchmarkData.get(step);
@@ -75,6 +88,31 @@ public class App {
             }
 
             predictionLogger.log(step, row[5], predictions);
+
+            printProgress(step, benchmarkData.size());
+        }
+
+        System.out.println("\nModel Benchmark Summary");
+        System.out.printf("%-25s %-10s %-10s %-10s %-10s %-10s %-10s %-10s %-10s %-10s %-10s%n",
+            "Model", "Auto RMSE",
+            "Med μs", "Avg μs", "Max μs",
+            "Med W", "Avg W", "Max W",
+            "Eval Avg μs", "Eval Avg W", "Eval RMSE");
+
+        for (ModelWrapper m : models) {
+            System.out.printf("%-25s %-10.4f %-10d %-10d %-10d %-10.2f %-10.2f %-10.2f %-10d %-10.2f %-10.4f%n",
+                m.name,
+                m.getAutoRmse(),
+                m.getMedianAutoTime(),
+                m.getMeanAutoTime(),
+                m.getMaxAutoTime(),
+                m.getMedianAutoPower(),
+                m.getMeanAutoPower(),
+                m.getMaxAutoPower(),
+                m.getMeanEvalTime(),
+                m.getMeanEvalPower(),
+                m.getEvalRmse()
+            );
         }
 
         predictionLogger.close();

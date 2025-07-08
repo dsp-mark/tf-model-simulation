@@ -1,5 +1,7 @@
 package com.example;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import ai.onnxruntime.OrtEnvironment;
 
@@ -11,6 +13,14 @@ public class ModelWrapper implements AutoCloseable {
 
     private long lastInferenceTimeMicros = 0;
     private float lastPowerEstimate = 0;
+
+    private final List<Float> autoregressiveSquaredErrors = new ArrayList<>();
+    private final List<Float> evalSquaredErrors = new ArrayList<>();
+    private final List<Long> autoregressiveInferenceTimes = new ArrayList<>();
+    private final List<Long> evalInferenceTimes = new ArrayList<>();
+    private final List<Float> autoregressivePowerDraws = new ArrayList<>();
+    private final List<Float> evalPowerDraws = new ArrayList<>();
+
 
     public ModelWrapper(String name, Path modelPath, OrtEnvironment env) throws Exception {
         this.name = name;
@@ -30,6 +40,11 @@ public class ModelWrapper implements AutoCloseable {
         lastPowerEstimate = estimatePower(name, lastInferenceTimeMicros);
 
         autoregressiveWindow.push(input, prediction);
+
+        autoregressiveSquaredErrors.add((float) Math.pow(prediction-input[5], 2));
+        autoregressiveInferenceTimes.add(lastInferenceTimeMicros);
+        autoregressivePowerDraws.add(lastPowerEstimate);
+
         return prediction;
     }
 
@@ -42,6 +57,13 @@ public class ModelWrapper implements AutoCloseable {
 
         evalWindow.push(input, input[5]);
 
+        long durationMicros = (end - start)/1000;
+        float powerEstimate = estimatePower(name, durationMicros);
+
+        evalSquaredErrors.add((float) Math.pow(prediction-input[5], 2));
+        evalInferenceTimes.add(durationMicros);
+        evalPowerDraws.add(powerEstimate);
+
         return prediction;
     }
 
@@ -51,6 +73,57 @@ public class ModelWrapper implements AutoCloseable {
 
     public float getLastPowerEstimate() {
         return lastPowerEstimate;
+    }
+
+    public double getAutoRmse() {
+        return Math.sqrt(autoregressiveSquaredErrors.stream().mapToDouble(f -> f).average().orElse(0));
+    }
+    public double getEvalRmse() {
+        return Math.sqrt(evalSquaredErrors.stream().mapToDouble(f -> f).average().orElse(0));
+    }
+
+    public long getMeanAutoTime() {
+        return (long) autoregressiveInferenceTimes.stream().mapToLong(Long::longValue).average().orElse(0);
+    }
+    public long getMeanEvalTime() {
+        return (long) evalInferenceTimes.stream().mapToLong(Long::longValue).average().orElse(0);
+    }
+
+    public long getMedianAutoTime() {
+        return getMedian(autoregressiveInferenceTimes);
+    }
+    public long getMedianEvalTime() {
+        return getMedian(evalInferenceTimes);
+    }
+
+    public long getMaxAutoTime() {
+        return autoregressiveInferenceTimes.stream().mapToLong(Long::longValue).max().orElse(0);
+    }
+
+    public long getMaxEvalTime() {
+        return evalInferenceTimes.stream().mapToLong(Long::longValue).max().orElse(0);
+    }
+
+    public float getMeanAutoPower() {
+        return (float) autoregressivePowerDraws.stream().mapToDouble(Float::doubleValue).average().orElse(0);
+    }
+    public float getMeanEvalPower() {
+        return (float) evalPowerDraws.stream().mapToDouble(Float::doubleValue).average().orElse(0);
+    }
+
+    public float getMedianAutoPower() {
+        return getMedian(autoregressivePowerDraws);
+    }
+    public float getMedianEvalPower() {
+        return getMedian(evalPowerDraws);
+    }
+
+    public double getMaxAutoPower() {
+        return autoregressivePowerDraws.stream().mapToDouble(Float::doubleValue).max().orElse(0);
+    }
+
+    public double getMaxEvalPower() {
+        return evalPowerDraws.stream().mapToDouble(Float::doubleValue).max().orElse(0);
     }
 
     public void logPerformance(int step, PerformanceLogger logger) throws Exception {
@@ -75,4 +148,8 @@ public class ModelWrapper implements AutoCloseable {
         return (durationMicros / 1000f) * wattsPerMs;
     }
 
+    private <T extends Number> long getMedian(List<T> list) {
+        return list.isEmpty() ? 0 : list.stream().mapToLong(Number::longValue).sorted()
+            .skip(list.size() / 2).findFirst().orElse(0);
+    }
 }

@@ -30,10 +30,10 @@ Used to save model prediction in `predictions.csv`.
 
 1) Navigate to folder where `pom.xml` is located
 
-2) Run `mvn clean compile` to install packages
+2) Run `mvn clean install` and `mvn clean compile` to install packages
 
 3) Run `mvn exec:java -Dexec.mainClass="com.example.App"` to run program
 
-Currently, the program doesn't log anything, but will create a `predictions.csv` file of each model and its predictions (in addition to the ground truth).
+Currently, the program prints a summary and also creates a `predictions.csv` file of each model and its predictions (in addition to the ground truth).
 
 After `predictions.csv` is created, `simulation_compare.ipynb` can be run to pull in and assess model performance (make sure pandas, numpy, and scikit learn are installed in the python environment used to run the notebook).
