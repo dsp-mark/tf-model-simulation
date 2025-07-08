@@ -7,6 +7,11 @@ Since the actual environment is CloudSimPlus in Java, the simulation is set up i
 Work done as part of CSUN REU Project 1 - Energy Efficiency.
 
 
+## ModelWrapper
+
+Abstracts model performance, used to create, make predictions, and track statistics for models so that implementing a bunch of them doesn't become too wordy!
+
+
 ## WindowBuilder
 
 Used to take input data and transform it into the Windowed shapes that the TensorFlow models are expecting.
@@ -14,7 +19,6 @@ Used to take input data and transform it into the Windowed shapes that the Tenso
 Class is initially set up to seed the initial windows to average values for each feature. (Likely will need to be changed.)
 
 WindowBuilder can be used to assess (1) models when their predictions are fed in as past input, (2) models that receive ground truth.
-
 
 ## PredictorEngine
 
