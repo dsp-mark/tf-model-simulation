@@ -42,19 +42,44 @@ public class PredictorEngine implements AutoCloseable {
     }
 
 
-    /*
-     * Takes in the windowed input, provides it to the model, then gets the model's prediction
+    /**
+     * Runs inference on either 2D (tabular) or 3D (windowed) input.
+     * Automatically infers the correct tensor type based on input shape.
      */
-
-    public float predict(float[][][] inputWindow) throws OrtException {
-        try (OnnxTensor inputTensor = OnnxTensor.createTensor(env, inputWindow);
+    public float predict(Object input) throws OrtException {
+        try (OnnxTensor inputTensor = createTensor(input);
              OrtSession.Result result = session.run(Map.of(inputName, inputTensor))) {
 
-            float[][] output = (float[][]) result.get(0).getValue();
-            return output[0][0];
+            Object rawOutput = result.get(0).getValue();
+
+            if (rawOutput instanceof float[][] output2D) {
+                return output2D[0][0];
+            } else if (rawOutput instanceof float[] output1D) {
+                return output1D[0];
+            } else if (rawOutput instanceof Float scalar) {
+                return scalar;
+            } else {
+                throw new IllegalArgumentException(
+                    "Unexpected output shape from model '" + modelName + "': " + rawOutput.getClass()
+                );
+            }
         }
     }
 
+    /**
+     * Dynamically creates a tensor based on input rank.
+     */
+    private OnnxTensor createTensor(Object input) throws OrtException {
+        if (input instanceof float[][]) {
+            return OnnxTensor.createTensor(env, (float[][]) input);
+        } else if (input instanceof float[][][]) {
+            return OnnxTensor.createTensor(env, (float[][][]) input);
+        } else {
+            throw new IllegalArgumentException(
+                "Unsupported input type for model '" + modelName + "': expected float[][] or float[][][]"
+            );
+        }
+    }
 
     public String getModelName() {
         return modelName;

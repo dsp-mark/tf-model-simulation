@@ -8,8 +8,9 @@ import ai.onnxruntime.OrtEnvironment;
 public class ModelWrapper implements AutoCloseable {
     public final String name;
     public final PredictorEngine engine;
-    public final WindowBuilder autoregressiveWindow;
-    public final WindowBuilder evalWindow;
+    private final boolean expects3D;
+    private final WindowBuilder autoregressiveWindow;
+    private final WindowBuilder evalWindow;
 
     private long lastInferenceTimeMicros = 0;
     private float lastPowerEstimate = 0;
@@ -22,49 +23,69 @@ public class ModelWrapper implements AutoCloseable {
     private final List<Float> evalPowerDraws = new ArrayList<>();
 
 
-    public ModelWrapper(String name, Path modelPath, OrtEnvironment env) throws Exception {
+        public ModelWrapper(String name, Path modelPath, OrtEnvironment env,
+                        int windowSize, int featureCount, boolean includeTargetInput) throws Exception {
         this.name = name;
         this.engine = new PredictorEngine(name, modelPath, env);
-        this.autoregressiveWindow = new WindowBuilder(5,6);
-        this.evalWindow = new  WindowBuilder(5,6);
+        this.expects3D = windowSize > 1 || includeTargetInput;
+        this.autoregressiveWindow = expects3D ? new WindowBuilder(windowSize, featureCount, includeTargetInput) : null;
+        this.evalWindow = expects3D ? new WindowBuilder(windowSize, featureCount, includeTargetInput) : null;
     }
 
-    public float predictAutoregressive(float[] input) throws Exception {
-        float [][][] window = autoregressiveWindow.getWindow();
+public float predictAutoregressive(float[] input, float groundTruth) throws Exception {
+    Object formattedInput = expects3D ? autoregressiveWindow.getWindow() : new float[][] { input };
 
-        long start = System.nanoTime();
-        float prediction = engine.predict(window);
-        long end = System.nanoTime();
+    long start = System.nanoTime();
+    float prediction = engine.predict(formattedInput);
+    long end = System.nanoTime();
 
-        lastInferenceTimeMicros = (end - start) / 1000;
-        lastPowerEstimate = estimatePower(name, lastInferenceTimeMicros);
-
+    if (expects3D) {
         autoregressiveWindow.push(input, prediction);
-
-        autoregressiveSquaredErrors.add((float) Math.pow(prediction-input[5], 2));
-        autoregressiveInferenceTimes.add(lastInferenceTimeMicros);
-        autoregressivePowerDraws.add(lastPowerEstimate);
-
-        return prediction;
     }
 
-    public float predictEval(float[] input) throws Exception {
-        float[][][] window = evalWindow.getWindow();
+    logStats(prediction, groundTruth, start, end, true);
+    return prediction;
+}
 
-        long start = System.nanoTime();
-        float prediction = engine.predict(window);
-        long end = System.nanoTime();
+public float predictEval(float[] input, float groundTruth) throws Exception {
+    long start = System.nanoTime();
+    Object formattedInput = expects3D ? evalWindow.getWindow() : new float[][] { input };
+    float prediction = engine.predict(formattedInput);
+    long end = System.nanoTime();
 
-        evalWindow.push(input, input[5]);
+    if (expects3D) evalWindow.push(input, groundTruth);
+    logStats(prediction, groundTruth, start, end, false);
+    return prediction;
+}
 
-        long durationMicros = (end - start)/1000;
-        float powerEstimate = estimatePower(name, durationMicros);
+    private void logStats(float prediction, float groundTruth, long start, long end, boolean isAuto) {
+        long durationMicros = (end - start) / 1000;
+        float power = estimatePower(name, durationMicros);
 
-        evalSquaredErrors.add((float) Math.pow(prediction-input[5], 2));
-        evalInferenceTimes.add(durationMicros);
-        evalPowerDraws.add(powerEstimate);
+        lastInferenceTimeMicros = durationMicros;
+        lastPowerEstimate = power;
 
-        return prediction;
+        if (Float.isNaN(groundTruth)) return;
+
+        if (isAuto) {
+            autoregressiveSquaredErrors.add((float) Math.pow(prediction - groundTruth, 2));
+            autoregressiveInferenceTimes.add(durationMicros);
+            autoregressivePowerDraws.add(power);
+        } else {
+            evalSquaredErrors.add((float) Math.pow(prediction - groundTruth, 2));
+            evalInferenceTimes.add(durationMicros);
+            evalPowerDraws.add(power);
+        }
+    }
+
+
+    public void logPerformance(int step, PerformanceLogger logger) throws Exception {
+        logger.log(step, name, lastInferenceTimeMicros, lastPowerEstimate);
+    }
+
+    @Override
+    public void close() throws Exception {
+        engine.close();
     }
 
     public long getLastInferenceTimeMicros() {
@@ -124,15 +145,6 @@ public class ModelWrapper implements AutoCloseable {
 
     public double getMaxEvalPower() {
         return evalPowerDraws.stream().mapToDouble(Float::doubleValue).max().orElse(0);
-    }
-
-    public void logPerformance(int step, PerformanceLogger logger) throws Exception {
-        logger.log(step, name, lastInferenceTimeMicros, lastPowerEstimate);
-    }
-
-    @Override
-    public void close() throws Exception{
-        engine.close();
     }
 
     private float estimatePower(String modelName, long durationMicros) {

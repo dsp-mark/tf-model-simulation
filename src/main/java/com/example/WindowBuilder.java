@@ -7,10 +7,12 @@ import java.util.List;
 public class WindowBuilder {
     private final List<float[]> window;
     private final int featureCount;
+    private final boolean includeTargetInput;
 
-    public WindowBuilder(int windowSize, int featureCount) {
+    public WindowBuilder(int windowSize, int featureCount, boolean includeTargetInInput) {
         this.featureCount = featureCount;
         this.window = new LinkedList<>();
+        this.includeTargetInput = includeTargetInInput;
 
         float[] seedRow = new float[] {
             37.661430f,  // CPU_Avg_Temp
@@ -36,8 +38,10 @@ public class WindowBuilder {
      */
     public void push(float[] benchmarkRow, float predictedGpuTemp){
         float[] newRow = Arrays.copyOf(benchmarkRow, featureCount);
-        // Since the GPU temp is the last column, we replace that value
-        newRow[featureCount-1] = predictedGpuTemp;
+
+        if (includeTargetInput) {
+            newRow[featureCount-1] = predictedGpuTemp;
+        }
 
         this.window.remove(0);
         this.window.add(newRow);
